@@ -23,10 +23,16 @@ NODE = Path("C:/Users/Shane/AppData/Roaming/fnm/node-versions/v20.20.2/installat
 PYTHON = EVIDENCE / "venv/Scripts/python.exe"
 
 
-def start(kind, baseline, regression=False, regression_db=None):
+def start(kind, baseline, regression=False, regression_db=None, simple=False, heap_mb=1536,
+          workspace=False, default_simple=False, backend_root=None, frontend_root=None):
     if regression_db and (not regression or kind != "backend"
             or not re.fullmatch(r"ruoyi_ai_regression_[0-9]{8}_[0-9]{6}", regression_db)):
         raise RuntimeError("只允许为回归后端选择本任务命名的独立数据库")
+    backend = Path(backend_root).resolve() if backend_root else BACKEND
+    frontend = Path(frontend_root).resolve() if frontend_root else FRONTEND
+    if not (backend / "pom.xml").is_file() or not (frontend / "package.json").is_file():
+        raise RuntimeError("指定的前后端源码目录无效")
+    simple_mode = simple or default_simple
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     label = "baseline" if baseline else "regression" if regression else "evolution"
     folder = EVIDENCE / f"runtime-{label}"
@@ -34,7 +40,9 @@ def start(kind, baseline, regression=False, regression_db=None):
     environment = {name: os.environ[name] for name in
                    ("SystemRoot", "WINDIR", "SystemDrive", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
                    if name in os.environ}
-    environment["PATH"] = str(JAVA.parent) + os.pathsep + str(NODE.parent) + os.pathsep + "D:/app/Git/cmd;C:/Windows/System32"
+    environment["PATH"] = str(JAVA.parent) + os.pathsep + (
+        "" if simple_mode and kind == "backend" else str(NODE.parent) + os.pathsep
+    ) + "D:/app/Git/cmd;C:/Windows/System32"
     environment["PYTHONUTF8"] = "1"
     backend_port = 28091 if baseline else 28093 if regression else 28092
     if kind == "backend":
@@ -54,44 +62,57 @@ def start(kind, baseline, regression=False, regression_db=None):
             "RUOYI_PROFILE": str(folder / "uploads"),
             "SERVER_ADDRESS": "127.0.0.1",
             "SERVER_PORT": str(backend_port),
-            "RUOYI_AI_HARNESS_NODE": "C:/Users/Shane/AppData/Roaming/fnm/node-versions/v22.22.2/installation/node.exe",
-            "RUOYI_AI_HARNESS_HOME": str(BACKEND / "runtime/pi"),
-            "RUOYI_AI_WORKSPACE_TOKEN_FILE": str(EVIDENCE / "workspace-broker.token"),
         })
+        if simple:
+            environment.update({"RUOYI_AI_RUNTIME_TYPE": "simple"})
+        elif not default_simple:
+            environment.update({
+                "RUOYI_AI_RUNTIME_TYPE": "pi",
+                "RUOYI_AI_HARNESS_NODE": "C:/Users/Shane/AppData/Roaming/fnm/node-versions/v22.22.2/installation/node.exe",
+                "RUOYI_AI_HARNESS_HOME": str(backend / "runtime/pi"),
+            })
+        environment["RUOYI_AI_WORKSPACE_ENABLED"] = "true" if workspace else "false"
+        if workspace:
+            environment["RUOYI_AI_WORKSPACE_TOKEN_FILE"] = str(EVIDENCE / "workspace-broker.token")
         logging_path = folder / "logback.xml"
-        logging_source = (BACKEND / "ruoyi-admin/src/main/resources/logback.xml").read_text(encoding="utf-8")
+        logging_source = (backend / "ruoyi-admin/src/main/resources/logback.xml").read_text(encoding="utf-8")
         logging_path.write_text(logging_source.replace('value="/home/ruoyi/logs"',
                                                        f'value="{folder.as_posix()}/logs"'), encoding="utf-8")
         jar = EVIDENCE / "stage1-baseline/ruoyi-admin-8c820632.jar" if baseline else folder / f"ruoyi-admin-{stamp}.jar"
         if not baseline:
-            shutil.copy2(BACKEND / "ruoyi-admin/target/ruoyi-admin.jar", jar)
+            shutil.copy2(backend / "ruoyi-admin/target/ruoyi-admin.jar", jar)
         with ZipFile(jar) as package:
             manifest = package.read("META-INF/MANIFEST.MF").decode("utf-8")
             if "Main-Class: org.springframework.boot.loader.launch.JarLauncher" not in manifest:
                 raise RuntimeError("构建包尚未完成 Spring 重打包，不启动半成品；请先等待构建结束")
-        command = [str(JAVA), "-Dfile.encoding=UTF-8", "-Xmx1536m", "-jar", str(jar),
+        command = [str(JAVA), "-Dfile.encoding=UTF-8", f"-Xmx{heap_mb}m", "-jar", str(jar),
                    "--spring.profiles.active=ci", f"--logging.config={logging_path.as_uri()}"]
-        directory = BACKEND
+        directory = backend
     elif kind == "frontend":
         environment.update({"VITE_APP_BACKEND_URL": f"http://127.0.0.1:{backend_port}",
                             "VITE_APP_PORT": "5183" if baseline else "5185" if regression else "5184",
                             "VITE_APP_OPEN": "false", "VITE_APP_BASE_API": "/dev-api"})
-        command = [str(NODE), str(FRONTEND / "node_modules/vite/bin/vite.js"), "--mode", "ci", "--host", "127.0.0.1"]
-        directory = FRONTEND
+        command = [str(NODE), str(frontend / "node_modules/vite/bin/vite.js"), "--mode", "ci", "--host", "127.0.0.1"]
+        directory = frontend
     elif kind == "api-mock":
-        command = [str(PYTHON), "-u", str(BACKEND / "scripts/local/ai_server_api_acceptance.py"), "--serve-only"]
-        directory = BACKEND
+        command = [str(PYTHON), "-u", str(backend / "scripts/local/ai_server_api_acceptance.py"), "--serve-only"]
+        directory = backend
     else:
-        command = [str(PYTHON), "-u", str(BACKEND / "scripts/local/ai_baseline_mock.py"), "--port", "18092" if baseline else "18095"]
+        command = [str(PYTHON), "-u", str(backend / "scripts/local/ai_baseline_mock.py"), "--port", "18092" if baseline else "18095"]
         if not baseline:
             command.append("--current")
-        directory = BACKEND
+        directory = backend
     stdout_path = folder / f"{kind}-{stamp}.out.log"
     stderr_path = folder / f"{kind}-{stamp}.err.log"
     with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
         process = subprocess.Popen(command, cwd=directory, env=environment, stdin=subprocess.DEVNULL,
                                    stdout=stdout, stderr=stderr, creationflags=subprocess.CREATE_NO_WINDOW)
-    record = {"kind": kind, "baseline": baseline, "pid": process.pid,
+    record = {"kind": kind, "baseline": baseline, "simple": simple_mode if kind == "backend" else None,
+              "runtimeSelection": ("default" if default_simple else "simple" if simple else "pi")
+              if kind == "backend" else None,
+              "backendRoot": str(backend), "frontendRoot": str(frontend),
+              "workspace": workspace if kind == "backend" else None,
+              "heapMb": heap_mb if kind == "backend" else None, "pid": process.pid,
               "started": stamp, "stdout": str(stdout_path), "stderr": str(stderr_path)}
     if kind == "backend":
         record.update({"jar": str(jar), "sha256": hashlib.sha256(jar.read_bytes()).hexdigest(), "database": database})
@@ -119,5 +140,16 @@ if __name__ == "__main__":
     selection.add_argument("--baseline", action="store_true")
     selection.add_argument("--regression", action="store_true")
     parser.add_argument("--regression-db")
+    parser.add_argument("--simple", action="store_true")
+    parser.add_argument("--default-simple", action="store_true")
+    parser.add_argument("--workspace", action="store_true")
+    parser.add_argument("--heap-mb", type=int, default=1536)
+    parser.add_argument("--backend-root")
+    parser.add_argument("--frontend-root")
     args = parser.parse_args()
-    start(args.kind, args.baseline, args.regression, args.regression_db)
+    if args.simple and args.default_simple:
+        parser.error("--simple 与 --default-simple 不能同时指定")
+    if not 512 <= args.heap_mb <= 4096:
+        parser.error("--heap-mb 仅允许 512～4096")
+    start(args.kind, args.baseline, args.regression, args.regression_db, args.simple, args.heap_mb,
+          args.workspace, args.default_simple, args.backend_root, args.frontend_root)

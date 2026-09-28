@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,7 +31,8 @@ import com.ruoyi.common.utils.StringUtils;
 @Service
 public class AiToolCallCoordinator
 {
-    private static final int MAX_TOOL_RESULTS_PER_TURN = 16;
+    @Value("${ruoyi.ai.runtime.max-tool-results:64}")
+    private int maxToolResultsPerTurn = 64;
     private static final int MAX_TOOL_RESULT_CHARS = 20000;
 
     private final AiPendingToolCallMapper pendingMapper;
@@ -92,7 +94,7 @@ public class AiToolCallCoordinator
         {
             throw new ServiceException("当前不支持一次返回多个页面工具调用");
         }
-        if (messageMapper.countToolResultsInCurrentTurn(conversation.getConversationId()) >= MAX_TOOL_RESULTS_PER_TURN)
+        if (messageMapper.countToolResultsInCurrentTurn(conversation.getConversationId()) >= maxToolResultsPerTurn)
         {
             throw new ServiceException("本轮工具调用次数已超过限制");
         }

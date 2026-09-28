@@ -57,6 +57,11 @@ public class AiAgentLoopService
 
     public AiChatTurnResponse turn(AiChatTurnRequest request)
     {
+        return turn(request, null);
+    }
+
+    public AiChatTurnResponse turn(AiChatTurnRequest request, StreamListener stream)
+    {
         validateTurnRequest(request);
         toolCoordinator.validateRequest(request);
         Long userId = SecurityUtils.getUserId();
@@ -100,11 +105,17 @@ public class AiAgentLoopService
         }
 
         conversationMapper.touch(conversation.getConversationId(), userId, trimTo(request.getRoute(), 255));
+        if (stream != null) stream.started(conversation.getConversationId(), run.getRunId());
         try
         {
-            return callModel(conversation, request, selection, run);
+            return callModel(conversation, request, selection, run, stream);
         }
         catch (ServiceException e)
+        {
+            runService.fail(run.getRunId(), safeMessage(e));
+            throw e;
+        }
+        catch (RuntimeException e)
         {
             runService.fail(run.getRunId(), safeMessage(e));
             throw e;
@@ -144,8 +155,10 @@ public class AiAgentLoopService
     }
 
     private AiChatTurnResponse callModel(AiConversation conversation, AiChatTurnRequest request,
-            TurnSelection selection, AiRun run)
+            TurnSelection selection, AiRun run, StreamListener stream)
     {
+        while (true)
+        {
         configService.requireAgentRuntimeEnabled();
         if (!runService.runnable(run.getRunId()))
         {
@@ -161,9 +174,11 @@ public class AiAgentLoopService
         AgentRuntimeResult response;
         try
         {
-            response = runService.call(run.getRunId(), () -> agentRuntime.call(new AgentRuntimeRequest(
-                    selection.modelId(), selection.reasoningEffort(), assembled.cacheKey(),
-                    assembled.messages(), assembled.runtimeTools(), run.getRunId(), false)));
+            AgentRuntimeRequest runtimeRequest = new AgentRuntimeRequest(selection.modelId(),
+                    selection.reasoningEffort(), assembled.cacheKey(), assembled.messages(),
+                    assembled.runtimeTools(), run.getRunId(), false);
+            response = runService.call(run.getRunId(), () -> stream == null
+                    ? agentRuntime.call(runtimeRequest) : agentRuntime.callStream(runtimeRequest, stream::delta));
         }
         catch (InterruptedException e)
         {
@@ -190,7 +205,9 @@ public class AiAgentLoopService
                 selection.reasoningEffort());
         if (response.hasToolCalls())
         {
-            return handleToolCall(conversation, request, actualSelection, run, approvedTools, response);
+            AiChatTurnResponse toolResponse = handleToolCall(conversation, request, actualSelection, run, approvedTools, response);
+            if (toolResponse == null) continue;
+            return toolResponse;
         }
 
         String answer = StringUtils.defaultString(response.text());
@@ -201,6 +218,7 @@ public class AiAgentLoopService
             return runState(conversation, runService.get(run.getRunId()));
         }
         return AiChatTurnResponse.message(conversation.getConversationId(), run.getRunId(), answer);
+        }
     }
 
     private AiChatTurnResponse handleToolCall(AiConversation conversation, AiChatTurnRequest request,
@@ -222,7 +240,7 @@ public class AiAgentLoopService
             result.setCallId(prepared.callId());
             request.setToolResult(result);
             toolCoordinator.acceptToolResult(conversation, conversation.getUserId(), request);
-            return callModel(conversation, request, selection, run);
+            return null;
         }
 
         AiChatTurnResponse.ToolCall call = new AiChatTurnResponse.ToolCall();
@@ -332,10 +350,16 @@ public class AiAgentLoopService
     {
         String value = StringUtils.defaultString(e.getMessage(), e.getClass().getSimpleName());
         value = value.replaceAll("(?i)(api[_ -]?key|authorization|token)\\s*[:=]\\s*[^,;\\s]+", "$1=[redacted]");
-        return trimTo(value, 300);
+        return trimTo(value, 200);
     }
 
     private record TurnSelection(Long modelId, String modelCode, String reasoningEffort)
     {
+    }
+
+    public interface StreamListener
+    {
+        void started(Long conversationId, Long runId);
+        void delta(String text);
     }
 }

@@ -100,7 +100,9 @@ public class AiWorkspaceService
 
     public List<Artifact> list(Long conversationId)
     {
-        requireConversation(conversationId);
+        requireOwnedConversation(conversationId);
+        if (!access.enabled()) return List.of();
+        access.authorization();
         return artifacts.list(conversationId);
     }
 
@@ -115,7 +117,12 @@ public class AiWorkspaceService
 
     public void requireConversation(Long conversationId)
     {
+        requireOwnedConversation(conversationId);
         access.authorization();
+    }
+
+    private void requireOwnedConversation(Long conversationId)
+    {
         var conversation = conversations.selectById(conversationId);
         if (conversation == null || !SecurityUtils.getUserId().equals(conversation.getUserId()) || "DELETED".equals(conversation.getStatus())) throw denied();
         history.requireReadable(conversationId);
@@ -137,6 +144,7 @@ public class AiWorkspaceService
     @Scheduled(fixedDelay = 2000, scheduler = "aiRuntimeScheduler")
     public void renew()
     {
+        if (!access.enabled()) return;
         var renewable = new java.util.ArrayList<Map<String, Object>>();
         for (var entry : active.entrySet())
         {
@@ -173,6 +181,7 @@ public class AiWorkspaceService
     @Scheduled(fixedDelay = 60000, scheduler = "aiRuntimeScheduler")
     public void cleanup()
     {
+        if (!access.enabled()) return;
         for (Artifact artifact : artifacts.expired())
         {
             try

@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -32,6 +33,7 @@ import com.ruoyi.common.exception.ServiceException;
 
 /** Pi 持有真实代理循环；本层只管理进程、回调和若依权威上下文。 */
 @Service
+@ConditionalOnProperty(name = "ruoyi.ai.runtime.type", havingValue = "pi")
 public class PiAgentRuntime implements AgentRuntime
 {
     private static final int MAX_PACKET = 2 * 1024 * 1024;

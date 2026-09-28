@@ -24,6 +24,30 @@ import com.ruoyi.common.exception.ServiceException;
 class AiToolCallCoordinatorTest
 {
     @Test
+    void acceptsMoreThanSixteenToolResultsButStopsAtConfiguredBudget()
+    {
+        AiMessageMapper messages = mock(AiMessageMapper.class);
+        AiMessageService messageService = mock(AiMessageService.class);
+        var server = mock(com.ruoyi.ai.server.AiServerToolService.class);
+        when(server.supports(anyString())).thenReturn(true);
+        when(messageService.persistToolCall(any(), any())).thenReturn(true);
+        AiToolCallCoordinator coordinator = new AiToolCallCoordinator(mock(AiPendingToolCallMapper.class),
+                messages, messageService, mock(AiFrontendToolPolicy.class), mock(AiRunService.class),
+                mock(AiPageConfigService.class), new AiCapabilityProtocolValidator(), new ObjectMapper(), server);
+        AiRun run = new AiRun();
+        run.setRunId(33L);
+        AgentRuntimeResult output = new AgentRuntimeResult(5L, "mock", null,
+                List.of(new AgentRuntimeResult.ToolCall("id", "server_api_search", "{}")), null, "tool_calls");
+        List<ApprovedTool> tools = List.of(new ApprovedTool("server_api_search", "搜索", Map.of(), "READ", null));
+        when(messages.countToolResultsInCurrentTurn(1L)).thenReturn(20);
+        assertNotNull(coordinator.prepareToolCall(conversation(), request("system.user:one", 1L), run,
+                5L, "mock", null, tools, output));
+        when(messages.countToolResultsInCurrentTurn(1L)).thenReturn(64);
+        assertThrows(ServiceException.class, () -> coordinator.prepareToolCall(conversation(),
+                request("system.user:one", 1L), run, 5L, "mock", null, tools, output));
+    }
+
+    @Test
     void multipleServerActionsOnlyPersistTheFirstAndNeverQueueAnUnconfirmedWrite()
     {
         AiMessageService messageService = mock(AiMessageService.class);

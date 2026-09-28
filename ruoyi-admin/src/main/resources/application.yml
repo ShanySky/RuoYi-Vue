@@ -1,5 +1,11 @@
 # 项目相关配置
 ruoyi:
+  ai:
+    runtime:
+      type: ${RUOYI_AI_RUNTIME_TYPE:simple}
+      max-tool-results: ${RUOYI_AI_MAX_TOOL_RESULTS:64}
+    workspace:
+      enabled: ${RUOYI_AI_WORKSPACE_ENABLED:false}
   # 名称
   name: RuoYi
   # 版本
