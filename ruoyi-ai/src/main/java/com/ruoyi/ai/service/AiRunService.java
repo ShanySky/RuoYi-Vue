@@ -2,7 +2,10 @@ package com.ruoyi.ai.service;
 import java.util.concurrent.*; import org.springframework.stereotype.Service; import org.springframework.transaction.annotation.Transactional; import jakarta.annotation.PreDestroy; import com.ruoyi.ai.domain.*; import com.ruoyi.ai.mapper.*; import com.ruoyi.ai.runtime.AgentRuntimeUsage; import com.ruoyi.common.exception.ServiceException;
 @Service
 public class AiRunService {
- private final AiRunMapper runs; private final AiConversationMapper conversations; private final AiPendingToolCallMapper pending; private final AiMessageService messages; private final RunLifecycleService lifecycle; private final ConcurrentHashMap<Long,Future<?>> inFlight=new ConcurrentHashMap<>(); private final ExecutorService executor=Executors.newCachedThreadPool();
+ private final AiRunMapper runs; private final AiConversationMapper conversations; private final AiPendingToolCallMapper pending; private final AiMessageService messages; private final RunLifecycleService lifecycle; private final ConcurrentHashMap<Long,Future<?>> inFlight=new ConcurrentHashMap<>();
+ private final ExecutorService executor=new ThreadPoolExecutor(8,8,0,TimeUnit.MILLISECONDS,
+  new ArrayBlockingQueue<>(8),new ThreadPoolExecutor.AbortPolicy());
+ private final Object admission=new Object(); private final java.util.Map<Long,Integer> activeByUser=new java.util.HashMap<>(); private int activeCalls;
  public AiRunService(AiRunMapper runs,AiConversationMapper conversations,AiPendingToolCallMapper pending,AiMessageService messages,RunLifecycleService lifecycle){this.runs=runs;this.conversations=conversations;this.pending=pending;this.messages=messages;this.lifecycle=lifecycle;}
  @Transactional public AiRun start(AiConversation c,String clientRunKey,Long modelId,String modelCode,String effort,Integer systemVersion,Integer compactionVersion){return startLocked(c,clientRunKey,modelId,modelCode,effort,systemVersion,compactionVersion,null);}
  @Transactional public AiRun start(AiConversation c,String clientRunKey,Long modelId,String modelCode,String effort,Integer systemVersion,Integer compactionVersion,String userMessage){return startLocked(c,clientRunKey,modelId,modelCode,effort,systemVersion,compactionVersion,userMessage);}
@@ -26,9 +29,33 @@ public class AiRunService {
  public int cancelAllOwned(Long userId,String reason){int count=0;for(AiRun r:runs.selectActiveByUser(userId)){cancel(r.getRunId(),userId,reason);count++;}return count;}
  public <T> T call(Long runId,Callable<T> action) throws Exception {
   if(!runnable(runId))throw new InterruptedException("run is not active");
-  Future<T> f=executor.submit(action);inFlight.put(runId,f);
-  if(!runnable(runId)){f.cancel(true);inFlight.remove(runId,f);throw new InterruptedException("run cancelled before model call");}
-  try{return f.get();}catch(CancellationException e){throw new InterruptedException("run cancelled");}finally{inFlight.remove(runId,f);}
+  AiRun run=runs.selectById(runId);if(run==null)throw new InterruptedException("run does not exist");
+  Long userId=run.getUserId();enter(runId,userId);
+  Future<T> f=null;
+  try{
+   f=executor.submit(action);inFlight.put(runId,f);
+   if(!runnable(runId)){f.cancel(true);throw new InterruptedException("run cancelled before model call");}
+   try{return f.get();}catch(CancellationException e){throw new InterruptedException("run cancelled");}
+   catch(InterruptedException e){f.cancel(true);throw e;}
+  }finally{if(f!=null)inFlight.remove(runId,f);leave(userId);}
+ }
+ private void enter(Long runId,Long userId) throws InterruptedException {
+  long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+  synchronized(admission){
+   while(activeCalls>=8||activeByUser.getOrDefault(userId,0)>=2){
+    if(!runnable(runId))throw new InterruptedException("run cancelled while waiting");
+    long remaining=deadline-System.nanoTime();
+    if(remaining<=0)throw new ServiceException("AI 模型并发已达上限，请稍后重试");
+    TimeUnit.NANOSECONDS.timedWait(admission,Math.min(remaining,TimeUnit.MILLISECONDS.toNanos(200)));
+   }
+   if(!runnable(runId))throw new InterruptedException("run cancelled while waiting");
+   activeCalls++;activeByUser.merge(userId,1,Integer::sum);
+  }
+ }
+ private void leave(Long userId){
+  synchronized(admission){
+   activeCalls--;activeByUser.computeIfPresent(userId,(key,count)->count==1?null:count-1);admission.notifyAll();
+  }
  }
  public void recordUsage(Long runId,AgentRuntimeUsage u){if(u==null)return;runs.updateUsage(runId,u.inputTokens(),u.cacheReadTokens(),u.cacheWriteTokens(),u.totalTokens());}
  private String normalizeClientRunKey(String key){String value=key==null?"":key.trim();if(value.isEmpty())value=java.util.UUID.randomUUID().toString();if(value.length()>64)throw new ServiceException("clientRunKey 过长");return value;}
