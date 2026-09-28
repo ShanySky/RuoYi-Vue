@@ -77,7 +77,10 @@ public class AiFreshIdentity
                 fact.put("status", role.getStatus());
                 fact.put("key", role.getRoleKey());
                 fact.put("scope", role.getDataScope());
-                fact.put("permissions", role.getPermissions() == null ? List.of() : new TreeSet<>(role.getPermissions()));
+                if (role.getPermissions() == null)
+                    fact.put("permissions", List.of());
+                else
+                    fact.put("permissions", new TreeSet<>(role.getPermissions()));
                 roles.add(fact);
             });
         }
