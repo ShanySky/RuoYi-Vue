@@ -64,7 +64,7 @@ class Model(base.Model):
                             self.server.upstream_disconnected += 1
                             return
                 else:
-                    time.sleep(0.25)
+                    time.sleep(0.75 if content == "你好，流式输出完成" else 0.25)
                 frame({"choices": [{"index": 0, "delta": {
                     "content": content[middle:]}, "finish_reason": None}]})
             frame({"choices": [{"index": 0, "delta": {},
