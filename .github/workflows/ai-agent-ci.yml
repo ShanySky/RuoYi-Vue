@@ -3,7 +3,7 @@ name: AI Agent Backend CI
 on:
   push:
     branches:
-      - chatgpt/ai-agent-assistant
+      - ai-main
       - chatgpt/ai-agent-hardening-phase35-p0
       - chatgpt/ai-agent-phase35-p1-closure
       - codex/ai-server-capability-evolution-impl

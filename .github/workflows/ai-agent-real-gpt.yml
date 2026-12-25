@@ -4,7 +4,7 @@ name: AI Agent Real GPT Acceptance
 on:
   push:
     branches:
-      - chatgpt/ai-agent-assistant
+      - ai-main
       - chatgpt/ai-agent-hardening-b1-b3
     paths:
       - '.github/workflows/ai-agent-real-gpt.yml'
