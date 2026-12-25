@@ -5,7 +5,8 @@ name: AI Agent Public Preview
 on:
   push:
     branches:
-      - ai-main
+      - dev
+      - master
     paths:
       - '.github/workflows/ai-agent-public-preview.yml'
   workflow_dispatch:
@@ -55,7 +56,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ShanySky/RuoYi-Vue3
-          ref: ai-main
+          ref: ${{ github.ref_name == 'master' && 'master' || 'dev' }}
           path: frontend
           persist-credentials: false
 

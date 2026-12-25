@@ -8,7 +8,7 @@ Rules:
 - `sql/ai_fresh_install.sql` is the only current AI schema entry point for new environments.
 - Historical scripts in `sql/` remain frozen as legacy baselines and are not renamed or rewritten.
 - Every migration documents its predecessor, purpose, rerun behavior, legacy-data handling, and rollback conditions.
-- After a migration is merged into `ai-main`, do not rewrite its structural meaning. Add a later migration instead.
+- After a migration is merged into `dev` or `master`, do not rewrite its structural meaning. Add a later migration instead.
 - No Flyway/Liquibase or dynamic migration runner is introduced in Phase 3.5.
 
 Current predecessor for the first ordered migration is the repository's P0-before-Phase-3.5 published AI baseline.

@@ -6,7 +6,8 @@ name: AI Agent Fullstack E2E
 on:
   push:
     branches:
-      - ai-main
+      - dev
+      - master
       - chatgpt/ai-agent-hardening-phase35-p0
       - chatgpt/ai-agent-phase35-p1-closure
       - codex/ai-server-capability-evolution-impl
@@ -24,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      FRONTEND_REF: ${{ github.ref_name == 'codex/ai-server-capability-evolution-impl' && 'codex/ai-server-capability-evolution-impl' || github.ref_name == 'chatgpt/ai-agent-hardening-phase35-p0' && 'chatgpt/ai-agent-hardening-phase35-p0' || github.ref_name == 'chatgpt/ai-agent-phase35-p1-closure' && 'chatgpt/ai-agent-phase35-p1-closure' || github.ref_name == 'chatgpt/ai-agent-regression-stability-closure' && 'chatgpt/ai-agent-regression-stability-closure' || 'ai-main' }}
+      FRONTEND_REF: ${{ github.ref_name == 'codex/ai-server-capability-evolution-impl' && 'codex/ai-server-capability-evolution-impl' || github.ref_name == 'chatgpt/ai-agent-hardening-phase35-p0' && 'chatgpt/ai-agent-hardening-phase35-p0' || github.ref_name == 'chatgpt/ai-agent-phase35-p1-closure' && 'chatgpt/ai-agent-phase35-p1-closure' || github.ref_name == 'chatgpt/ai-agent-regression-stability-closure' && 'chatgpt/ai-agent-regression-stability-closure' || github.ref_name == 'master' && 'master' || 'dev' }}
 
     services:
       mysql:
